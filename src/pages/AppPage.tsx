@@ -46,7 +46,7 @@ export default function AppPage() {
   const audioChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const transcribeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const recognitionRef = useRef<AnySpeechRecognition | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const transcriptRef = useRef("");
   const isMounted = useRef(true);
