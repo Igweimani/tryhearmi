@@ -13,10 +13,21 @@ import { speakText } from "@/lib/textToSpeech";
 type SttMode = "openai" | "browser";
 
 // Extend Window for SpeechRecognition cross-browser
+type AnySpeechRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
 declare global {
   interface Window {
-    SpeechRecognition?: typeof SpeechRecognition;
-    webkitSpeechRecognition?: typeof SpeechRecognition;
+    SpeechRecognition?: new () => AnySpeechRecognition;
+    webkitSpeechRecognition?: new () => AnySpeechRecognition;
   }
 }
 
