@@ -318,7 +318,7 @@ export default function AppPage() {
             </div>
           )}
           {sttMode === "browser" && isListening && (
-            <span className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-0.5 font-medium">
+            <span className="text-xs text-warning bg-warning/10 border border-warning/30 rounded-full px-2.5 py-0.5 font-medium">
               Using browser speech recognition
             </span>
           )}
