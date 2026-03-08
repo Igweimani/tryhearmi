@@ -95,17 +95,15 @@ export default function AppPage() {
     }
   }, []);
 
-  const endSession = useCallback(async (id: string, preview: string, startedAt: number) => {
+  const endSession = useCallback(async (id: string, _preview: string, startedAt: number) => {
     try {
       const endedAt = Date.now();
       const durationSeconds = Math.round((endedAt - startedAt) / 1000);
       await supabase.from("sessions").update({
         ended_at: new Date(endedAt).toISOString(),
         status: "completed",
-        // Store duration metadata without speech content
-        transcript_preview: `Session duration: ${durationSeconds}s` + (preview.slice(0, 200) ? ` | ${preview.slice(0, 200)}` : ""),
+        transcript_preview: `${durationSeconds}s`,
       }).eq("id", id);
-      console.log(`[Session] Ended: ${id} | Duration: ${durationSeconds}s`);
     } catch { /* non-critical */ }
   }, []);
 
@@ -451,18 +449,14 @@ export default function AppPage() {
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>End this conversation?</AlertDialogTitle>
+                  <AlertDialogTitle>End session?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will stop the session and save your conversation metadata.
-                    You'll have a chance to share feedback before leaving.
+                    Your conversation is not saved. Would you like to share quick feedback to help improve HearMi?
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    onClick={handleEndSession}
-                  >
+                  <AlertDialogAction onClick={handleEndSession}>
                     End Session
                   </AlertDialogAction>
                 </AlertDialogFooter>
