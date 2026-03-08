@@ -83,6 +83,7 @@ function AppRoutes() {
           <AppPage />
         }
       />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
