@@ -232,11 +232,12 @@ export default function AppPage() {
     setIsListening(false);
     setInterimTranscript("");
 
-    // Stop OpenAI polling
+    // Stop OpenAI background polling
     if (transcribeIntervalRef.current) {
       clearInterval(transcribeIntervalRef.current);
       transcribeIntervalRef.current = null;
     }
+    openAiEnrichRef.current = false;
 
     // Stop browser STT
     if (recognitionRef.current) {
@@ -257,20 +258,7 @@ export default function AppPage() {
       streamRef.current = null;
     }
 
-    // Final OpenAI transcription for remaining chunks
-    if (audioChunksRef.current.length > 0) {
-      const chunks = [...audioChunksRef.current];
-      audioChunksRef.current = [];
-      const audioBlob = new Blob(chunks, { type: "audio/webm" });
-      if (audioBlob.size >= 800) {
-        setIsTranscribing(true);
-        const text = await transcribeAudio(audioBlob);
-        if (text && text.trim()) {
-          setTranscript(prev => prev ? prev + " " + text.trim() : text.trim());
-        }
-        setIsTranscribing(false);
-      }
-    }
+    audioChunksRef.current = [];
 
     // End session
     const sid = sessionIdRef.current;
