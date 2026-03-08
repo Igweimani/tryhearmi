@@ -1,6 +1,8 @@
 import { useRef, useMemo } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, extend } from "@react-three/fiber";
 import * as THREE from "three";
+
+extend({ MeshStandardMaterial: THREE.MeshStandardMaterial });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Gesture system: maps transcript content to gesture states.
@@ -19,11 +21,10 @@ function getGestureFromTranscript(text: string): GestureState {
   return "signing-slow";
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper: color helper to avoid TS issues with meshStandardMaterial
-// ─────────────────────────────────────────────────────────────────────────────
+// Helper component — creates a MeshStandardMaterial via imperative ref to avoid R3F type issues
 function Mat({ color }: { color: string }) {
-  return <meshStandardMaterial color={new THREE.Color(color)} />;
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: new THREE.Color(color) }), [color]);
+  return <primitive object={mat} attach="material" />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
