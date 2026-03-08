@@ -308,12 +308,6 @@ export default function AppPage() {
           Hear<span className="text-primary">Mi</span>
         </span>
         <div className="flex items-center gap-2">
-          {isTranscribing && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Transcribing…
-            </div>
-          )}
           {sttMode === "browser" && isListening && (
             <span className="text-xs text-muted-foreground bg-muted border border-border rounded-full px-2.5 py-0.5 font-medium">
               Using browser speech recognition
