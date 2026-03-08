@@ -339,7 +339,7 @@ export default function AppPage() {
         <CaptionsPanel
           transcript={displayedTranscript}
           isListening={isListening}
-          isTranscribing={isTranscribing}
+          isTranscribing={false}
         />
 
         {/* Controls */}
