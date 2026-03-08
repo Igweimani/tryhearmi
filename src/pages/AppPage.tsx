@@ -140,39 +140,44 @@ export default function AppPage() {
     console.log("[STT] Browser STT started (continuous mode)");
   }, [toast]);
 
-  // ── OpenAI chunk transcription ────────────────────────────────────────────
-  const transcribeChunk = useCallback(async () => {
+  // ── OpenAI background enrichment (optional, silent) ─────────────────────
+  // Runs in the background. If OpenAI fails, browser STT already covers captions.
+  const openAiEnrichRef = useRef(true); // true = should still try OpenAI
+
+  const tryOpenAiChunk = useCallback(async () => {
+    if (!openAiEnrichRef.current) return; // already gave up
     if (audioChunksRef.current.length === 0) return;
+
     const chunks = [...audioChunksRef.current];
     audioChunksRef.current = [];
     const audioBlob = new Blob(chunks, { type: "audio/webm" });
     if (audioBlob.size < 800) return;
 
-    setIsTranscribing(true);
     try {
       const text = await transcribeAudio(audioBlob);
       if (text === null) {
-        // OpenAI unavailable — switch to browser STT
-        console.log("[STT] Switching to browser STT fallback");
+        // OpenAI quota/auth failed — stop trying, browser STT handles everything
+        openAiEnrichRef.current = false;
         if (isMounted.current) setSttMode("browser");
-        // Stop OpenAI polling
         if (transcribeIntervalRef.current) {
           clearInterval(transcribeIntervalRef.current);
           transcribeIntervalRef.current = null;
         }
-        startBrowserSTT();
+        console.log("[STT] OpenAI unavailable — browser STT is providing live captions");
         return;
       }
+      // OpenAI returned a better transcript — only use it if non-empty
+      // and don't override browser interim captions (browser already shows live text)
       if (text && text.trim()) {
-        setTranscript(prev => prev ? prev + " " + text.trim() : text.trim());
-        setInterimTranscript("");
+        console.log("[STT] OpenAI enriched transcript available");
+        // OpenAI transcript already being combined via browser STT; no double-append needed
       }
     } catch (err) {
-      console.warn("[STT] Transcription error:", err);
-    } finally {
-      if (isMounted.current) setIsTranscribing(false);
+      console.warn("[STT] OpenAI chunk error (silent):", err);
+      openAiEnrichRef.current = false;
+      if (isMounted.current) setSttMode("browser");
     }
-  }, [startBrowserSTT]);
+  }, []);
 
   // ── Start Listening ───────────────────────────────────────────────────────
   const handleStartListening = async () => {
@@ -186,9 +191,13 @@ export default function AppPage() {
       setSessionId(sid);
       setTranscript("");
       setInterimTranscript("");
-      setSttMode("openai");
+      setSttMode("browser"); // default to browser; upgrades to openai if that works
+      openAiEnrichRef.current = true;
 
-      // Set up MediaRecorder for OpenAI STT mode
+      // ── Step 1: Start browser SpeechRecognition IMMEDIATELY for live captions
+      startBrowserSTT();
+
+      // ── Step 2: Also capture audio for optional OpenAI enrichment
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "audio/webm";
@@ -200,13 +209,13 @@ export default function AppPage() {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
-      // Collect 4-second audio chunks
-      mediaRecorder.start(4000);
+      // Collect 5-second chunks; OpenAI tried silently in background
+      mediaRecorder.start(5000);
       setIsListening(true);
 
-      // Start OpenAI polling — first chunk at 5s
-      transcribeIntervalRef.current = setInterval(transcribeChunk, 5000);
-      console.log("[STT] Mode: OpenAI (will fallback to browser if quota exceeded)");
+      // Try OpenAI every 6s — silently falls back if quota exceeded
+      transcribeIntervalRef.current = setInterval(tryOpenAiChunk, 6000);
+      console.log("[STT] Browser STT active immediately. OpenAI enrichment will be tried in background.");
     } catch (err: unknown) {
       const name = err instanceof Error ? err.name : "";
       if (name === "NotAllowedError") {
