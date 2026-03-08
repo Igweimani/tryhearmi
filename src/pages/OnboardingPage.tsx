@@ -35,15 +35,16 @@ export default function OnboardingPage({ onComplete }: Props) {
 
       const { error } = await supabase
         .from("profiles")
-        .update({
+        .upsert({
+          user_id: user.id,
+          email: user.email ?? null,
           full_name: fullName.trim(),
           country: country.trim(),
           state: state.trim() || null,
           age_range: ageRange,
           preferred_sign_language: signLanguage,
           onboarding_complete: true,
-        })
-        .eq("user_id", user.id);
+        }, { onConflict: "user_id" });
 
       if (error) throw error;
       onComplete();
