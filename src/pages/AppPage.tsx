@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Mic, MicOff, LogOut, PhoneOff } from "lucide-react";
+import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck } from "lucide-react";
 import SigningAvatar from "@/components/SigningAvatar";
 import CaptionsPanel from "@/components/CaptionsPanel";
 import ReplyPanel from "@/components/ReplyPanel";
@@ -368,13 +368,19 @@ export default function AppPage() {
         {/* 3. Listening Controls */}
         <div className="flex flex-col gap-2">
           {listeningState === "idle" && (
-            <Button
-              className="h-14 text-base font-semibold gap-2"
-              onClick={handleStartListening}
-            >
-              <Mic className="h-5 w-5" />
-              Start Listening
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button
+                className="h-14 text-base font-semibold gap-2"
+                onClick={handleStartListening}
+              >
+                <Mic className="h-5 w-5" />
+                Start Listening
+              </Button>
+              <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 text-primary/60 shrink-0" />
+                <span>Your speech is not stored</span>
+              </div>
+            </div>
           )}
 
           {listeningState === "listening" && (
