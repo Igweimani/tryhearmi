@@ -1,8 +1,6 @@
 import { useRef, useMemo } from "react";
-import { Canvas, useFrame, extend } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-
-extend({ MeshStandardMaterial: THREE.MeshStandardMaterial });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Gesture system: maps transcript content to gesture states.
