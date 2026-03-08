@@ -95,17 +95,15 @@ export default function AppPage() {
     }
   }, []);
 
-  const endSession = useCallback(async (id: string, preview: string, startedAt: number) => {
+  const endSession = useCallback(async (id: string, _preview: string, startedAt: number) => {
     try {
       const endedAt = Date.now();
       const durationSeconds = Math.round((endedAt - startedAt) / 1000);
       await supabase.from("sessions").update({
         ended_at: new Date(endedAt).toISOString(),
         status: "completed",
-        // Store duration metadata without speech content
-        transcript_preview: `Session duration: ${durationSeconds}s` + (preview.slice(0, 200) ? ` | ${preview.slice(0, 200)}` : ""),
+        transcript_preview: `${durationSeconds}s`,
       }).eq("id", id);
-      console.log(`[Session] Ended: ${id} | Duration: ${durationSeconds}s`);
     } catch { /* non-critical */ }
   }, []);
 
