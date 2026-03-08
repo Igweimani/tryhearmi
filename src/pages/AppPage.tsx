@@ -449,18 +449,14 @@ export default function AppPage() {
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>End this conversation?</AlertDialogTitle>
+                  <AlertDialogTitle>End session?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will stop the session and save your conversation metadata.
-                    You'll have a chance to share feedback before leaving.
+                    Your conversation is not saved. Would you like to share quick feedback to help improve HearMi?
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    onClick={handleEndSession}
-                  >
+                  <AlertDialogAction onClick={handleEndSession}>
                     End Session
                   </AlertDialogAction>
                 </AlertDialogFooter>
