@@ -12,7 +12,6 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  // Manual JWT validation (required when verify_jwt = false)
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
     return new Response(
@@ -27,9 +26,8 @@ serve(async (req) => {
     { global: { headers: { Authorization: authHeader } } }
   );
 
-  const token = authHeader.replace("Bearer ", "");
-  const { data, error: authError } = await supabase.auth.getClaims(token);
-  if (authError || !data?.claims) {
+  const { data: userData, error: authError } = await supabase.auth.getUser();
+  if (authError || !userData?.user) {
     return new Response(
       JSON.stringify({ error: "Unauthorized" }),
       { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -41,11 +39,8 @@ serve(async (req) => {
 
     if (!OPENAI_API_KEY) {
       return new Response(
-        JSON.stringify({ error: "OpenAI API key not configured. Add OPENAI_API_KEY to Cloud secrets." }),
-        {
-          status: 503,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        JSON.stringify({ error: "OpenAI API key not configured. Add OPENAI_API_KEY to Cloud secrets.", useFallback: true }),
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -59,7 +54,6 @@ serve(async (req) => {
       );
     }
 
-    // Forward audio to OpenAI Whisper for transcription
     const openAIForm = new FormData();
     openAIForm.append("file", audioFile, "audio.webm");
     openAIForm.append("model", "whisper-1");
@@ -68,15 +62,20 @@ serve(async (req) => {
 
     const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-      },
+      headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
       body: openAIForm,
     });
 
     if (!response.ok) {
       const errorBody = await response.text();
       console.error("OpenAI STT error:", response.status, errorBody);
+      // 429 quota exceeded — signal client to use browser fallback
+      if (response.status === 429) {
+        return new Response(
+          JSON.stringify({ error: "OpenAI quota exceeded", useFallback: true }),
+          { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
       return new Response(
         JSON.stringify({ error: `OpenAI transcription failed: ${response.status}` }),
         { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }

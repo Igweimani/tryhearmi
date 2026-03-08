@@ -12,7 +12,6 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  // Manual JWT validation (required when verify_jwt = false)
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
     return new Response(
@@ -27,9 +26,8 @@ serve(async (req) => {
     { global: { headers: { Authorization: authHeader } } }
   );
 
-  const token = authHeader.replace("Bearer ", "");
-  const { data, error: authError } = await supabase.auth.getClaims(token);
-  if (authError || !data?.claims) {
+  const { data: userData, error: authError } = await supabase.auth.getUser();
+  if (authError || !userData?.user) {
     return new Response(
       JSON.stringify({ error: "Unauthorized" }),
       { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -51,17 +49,12 @@ serve(async (req) => {
     const safeText = text.trim().slice(0, 1000);
 
     if (!OPENAI_API_KEY) {
-      // Signal client to use browser TTS fallback
       return new Response(
         JSON.stringify({ error: "OpenAI API key not configured", useFallback: true }),
-        {
-          status: 503,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Call OpenAI TTS — tts-1 model, nova voice (clear, natural)
     const response = await fetch("https://api.openai.com/v1/audio/speech", {
       method: "POST",
       headers: {
@@ -82,7 +75,7 @@ serve(async (req) => {
       console.error("OpenAI TTS error:", response.status, errorBody);
       return new Response(
         JSON.stringify({ error: `OpenAI TTS failed: ${response.status}`, useFallback: true }),
-        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        { status: response.status === 429 ? 503 : 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

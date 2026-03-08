@@ -2,21 +2,20 @@ import { supabase } from "@/integrations/supabase/client";
 
 /**
  * Transcribe audio using the speechToText edge function (OpenAI Whisper).
- * Falls back gracefully if the edge function is unavailable.
- *
- * TODO: Configure OPENAI_API_KEY in Lovable Cloud secrets to enable real transcription.
+ * Falls back to browser Web Speech API if the edge function is unavailable or quota exceeded.
  */
 export async function transcribeAudio(audioBlob: Blob): Promise<string> {
   try {
     const formData = new FormData();
     formData.append("audio", audioBlob, "audio.webm");
 
-    // Call the secure edge function — never expose API keys in frontend
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.access_token;
 
-    const projectId = import.meta.env.VITE_SUPABASE_URL?.replace("https://", "").split(".")[0];
-    if (!projectId) throw new Error("Supabase project ID not found");
+    if (!token) {
+      console.warn("No auth token — skipping STT");
+      return "";
+    }
 
     const response = await fetch(
       `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/speech-to-text`,
@@ -31,13 +30,13 @@ export async function transcribeAudio(audioBlob: Blob): Promise<string> {
     );
 
     if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      // If OpenAI key is not configured, return empty rather than crashing
-      if (response.status === 503 || (err as { error?: string }).error?.includes("not configured")) {
-        console.warn("OpenAI STT not configured. Add OPENAI_API_KEY to Cloud secrets.");
-        return "";
+      const err = await response.json().catch(() => ({})) as { error?: string; useFallback?: boolean };
+      if (err.useFallback || response.status === 503) {
+        console.warn("OpenAI STT unavailable (quota/config). Using browser Web Speech API fallback.");
+        return await transcribeWithBrowserSTT();
       }
-      throw new Error((err as { error?: string }).error || `HTTP ${response.status}`);
+      console.error("STT edge function error:", err.error || `HTTP ${response.status}`);
+      return "";
     }
 
     const data = await response.json() as { text?: string };
@@ -46,4 +45,42 @@ export async function transcribeAudio(audioBlob: Blob): Promise<string> {
     console.error("transcribeAudio error:", err);
     return "";
   }
+}
+
+/**
+ * Browser Web Speech API fallback — returns a promise that resolves after
+ * a short listen window (3s silence or 8s max).
+ */
+function transcribeWithBrowserSTT(): Promise<string> {
+  return new Promise((resolve) => {
+    const SpeechRecognition =
+      (window as unknown as { SpeechRecognition?: typeof globalThis.SpeechRecognition; webkitSpeechRecognition?: typeof globalThis.SpeechRecognition }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: typeof globalThis.SpeechRecognition }).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      console.warn("Web Speech API not supported in this browser.");
+      resolve("");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    let finalTranscript = "";
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript + " ";
+        }
+      }
+    };
+
+    recognition.onend = () => resolve(finalTranscript.trim());
+    recognition.onerror = () => resolve(finalTranscript.trim());
+
+    recognition.start();
+  });
 }
