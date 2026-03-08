@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,8 +12,31 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  // Manual JWT validation (required when verify_jwt = false)
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader?.startsWith("Bearer ")) {
+    return new Response(
+      JSON.stringify({ error: "Missing authorization header" }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_ANON_KEY")!,
+    { global: { headers: { Authorization: authHeader } } }
+  );
+
+  const token = authHeader.replace("Bearer ", "");
+  const { data, error: authError } = await supabase.auth.getClaims(token);
+  if (authError || !data?.claims) {
+    return new Response(
+      JSON.stringify({ error: "Unauthorized" }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
   try {
-    // TODO: Add OPENAI_API_KEY in Lovable Cloud → Secrets to enable OpenAI TTS
     const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
 
     const { text } = await req.json();
@@ -24,7 +48,6 @@ serve(async (req) => {
       );
     }
 
-    // Limit text length for safety
     const safeText = text.trim().slice(0, 1000);
 
     if (!OPENAI_API_KEY) {
@@ -48,7 +71,7 @@ serve(async (req) => {
       body: JSON.stringify({
         model: "tts-1",
         input: safeText,
-        voice: "nova",        // Nova: clear, approachable voice
+        voice: "nova",
         response_format: "mp3",
         speed: 0.95,
       }),
@@ -63,7 +86,6 @@ serve(async (req) => {
       );
     }
 
-    // Stream back the audio
     const audioBuffer = await response.arrayBuffer();
     return new Response(audioBuffer, {
       headers: {
