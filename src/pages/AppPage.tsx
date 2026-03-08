@@ -2,17 +2,29 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Mic, MicOff, Square, LogOut } from "lucide-react";
+import { Mic, MicOff, LogOut, PhoneOff } from "lucide-react";
 import SigningAvatar from "@/components/SigningAvatar";
 import CaptionsPanel from "@/components/CaptionsPanel";
 import ReplyPanel from "@/components/ReplyPanel";
 import FeedbackModal from "@/components/FeedbackModal";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { transcribeAudio } from "@/lib/speechToText";
 import { speakText } from "@/lib/textToSpeech";
 
 type SttMode = "openai" | "browser";
+// Listening state machine: idle → listening → stopped (then can end session or resume)
+type ListeningState = "idle" | "listening" | "stopped";
 
-// Extend Window for SpeechRecognition cross-browser
 type AnySpeechRecognition = {
   lang: string;
   continuous: boolean;
@@ -32,15 +44,18 @@ declare global {
 }
 
 export default function AppPage() {
-  const [isListening, setIsListening] = useState(false);
+  const [listeningState, setListeningState] = useState<ListeningState>("idle");
   const [transcript, setTranscript] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
-  
+
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
-  const [sttMode, setSttMode] = useState<SttMode>("openai");
+  const [sttMode, setSttMode] = useState<SttMode>("browser");
+
+  // Session timing
+  const sessionStartRef = useRef<number | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -50,12 +65,13 @@ export default function AppPage() {
   const sessionIdRef = useRef<string | null>(null);
   const transcriptRef = useRef("");
   const isMounted = useRef(true);
+  const openAiEnrichRef = useRef(true);
 
   const { toast } = useToast();
 
+  const isListening = listeningState === "listening";
   const displayedTranscript = transcript + (interimTranscript ? " " + interimTranscript : "");
 
-  // Keep refs in sync
   useEffect(() => { sessionIdRef.current = sessionId; }, [sessionId]);
   useEffect(() => { transcriptRef.current = transcript; }, [transcript]);
   useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);
@@ -79,22 +95,25 @@ export default function AppPage() {
     }
   }, []);
 
-  const endSession = useCallback(async (id: string, preview: string) => {
+  const endSession = useCallback(async (id: string, preview: string, startedAt: number) => {
     try {
+      const endedAt = Date.now();
+      const durationSeconds = Math.round((endedAt - startedAt) / 1000);
       await supabase.from("sessions").update({
-        ended_at: new Date().toISOString(),
+        ended_at: new Date(endedAt).toISOString(),
         status: "completed",
-        transcript_preview: preview.slice(0, 500) || null,
+        // Store duration metadata without speech content
+        transcript_preview: `Session duration: ${durationSeconds}s` + (preview.slice(0, 200) ? ` | ${preview.slice(0, 200)}` : ""),
       }).eq("id", id);
-      console.log("[Session] Ended:", id);
+      console.log(`[Session] Ended: ${id} | Duration: ${durationSeconds}s`);
     } catch { /* non-critical */ }
   }, []);
 
-  // ── Browser SpeechRecognition (live interim captions) ────────────────────
+  // ── Browser SpeechRecognition ─────────────────────────────────────────────
   const startBrowserSTT = useCallback(() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      console.warn("[STT] Web Speech API not supported in this browser");
+      console.warn("[STT] Web Speech API not supported");
       toast({ title: "Speech recognition unavailable", description: "Your browser doesn't support speech recognition.", variant: "destructive" });
       return;
     }
@@ -130,7 +149,6 @@ export default function AppPage() {
     };
 
     recognition.onend = () => {
-      // Auto-restart if still listening
       if (isMounted.current && recognitionRef.current === recognition) {
         try { recognition.start(); } catch { /* already stopped */ }
       }
@@ -140,12 +158,9 @@ export default function AppPage() {
     console.log("[STT] Browser STT started (continuous mode)");
   }, [toast]);
 
-  // ── OpenAI background enrichment (optional, silent) ─────────────────────
-  // Runs in the background. If OpenAI fails, browser STT already covers captions.
-  const openAiEnrichRef = useRef(true); // true = should still try OpenAI
-
+  // ── OpenAI background enrichment ─────────────────────────────────────────
   const tryOpenAiChunk = useCallback(async () => {
-    if (!openAiEnrichRef.current) return; // already gave up
+    if (!openAiEnrichRef.current) return;
     if (audioChunksRef.current.length === 0) return;
 
     const chunks = [...audioChunksRef.current];
@@ -156,21 +171,17 @@ export default function AppPage() {
     try {
       const text = await transcribeAudio(audioBlob);
       if (text === null) {
-        // OpenAI quota/auth failed — stop trying, browser STT handles everything
         openAiEnrichRef.current = false;
         if (isMounted.current) setSttMode("browser");
         if (transcribeIntervalRef.current) {
           clearInterval(transcribeIntervalRef.current);
           transcribeIntervalRef.current = null;
         }
-        console.log("[STT] OpenAI unavailable — browser STT is providing live captions");
+        console.log("[STT] OpenAI unavailable — browser STT handling captions");
         return;
       }
-      // OpenAI returned a better transcript — only use it if non-empty
-      // and don't override browser interim captions (browser already shows live text)
       if (text && text.trim()) {
-        console.log("[STT] OpenAI enriched transcript available");
-        // OpenAI transcript already being combined via browser STT; no double-append needed
+        console.log("[STT] OpenAI enrichment received");
       }
     } catch (err) {
       console.warn("[STT] OpenAI chunk error (silent):", err);
@@ -191,13 +202,14 @@ export default function AppPage() {
       setSessionId(sid);
       setTranscript("");
       setInterimTranscript("");
-      setSttMode("browser"); // default to browser; upgrades to openai if that works
+      setSttMode("browser");
       openAiEnrichRef.current = true;
+      sessionStartRef.current = Date.now();
 
-      // ── Step 1: Start browser SpeechRecognition IMMEDIATELY for live captions
+      // Start browser STT immediately for live captions
       startBrowserSTT();
 
-      // ── Step 2: Also capture audio for optional OpenAI enrichment
+      // Capture audio for optional OpenAI enrichment
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "audio/webm";
@@ -209,13 +221,11 @@ export default function AppPage() {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
-      // Collect 5-second chunks; OpenAI tried silently in background
       mediaRecorder.start(5000);
-      setIsListening(true);
+      setListeningState("listening");
 
-      // Try OpenAI every 6s — silently falls back if quota exceeded
       transcribeIntervalRef.current = setInterval(tryOpenAiChunk, 6000);
-      console.log("[STT] Browser STT active immediately. OpenAI enrichment will be tried in background.");
+      console.log("[STT] Listening started. Browser STT active. OpenAI enrichment in background.");
     } catch (err: unknown) {
       const name = err instanceof Error ? err.name : "";
       if (name === "NotAllowedError") {
@@ -226,11 +236,9 @@ export default function AppPage() {
     }
   };
 
-  // ── Stop Listening ────────────────────────────────────────────────────────
-  const handleStopListening = useCallback(async () => {
-    if (!isListening) return;
-    setIsListening(false);
-    setInterimTranscript("");
+  // ── Stop Listening (keeps captions, allows reply) ─────────────────────────
+  const handleStopListening = useCallback(() => {
+    if (listeningState !== "listening") return;
 
     // Stop OpenAI background polling
     if (transcribeIntervalRef.current) {
@@ -243,7 +251,7 @@ export default function AppPage() {
     if (recognitionRef.current) {
       const r = recognitionRef.current;
       recognitionRef.current = null;
-      try { r.stop(); } catch { /* already stopped */ }
+      try { r.stop(); } catch { /* ok */ }
     }
 
     // Stop MediaRecorder
@@ -259,14 +267,28 @@ export default function AppPage() {
     }
 
     audioChunksRef.current = [];
+    setInterimTranscript("");
+    setListeningState("stopped");
+    console.log("[Mic] Stopped listening. Captions retained for review.");
+  }, [listeningState]);
 
-    // End session
-    const sid = sessionIdRef.current;
-    if (sid) {
-      await endSession(sid, transcriptRef.current);
-      setShowFeedback(true);
+  // ── End Session (separate from stop — triggers feedback) ─────────────────
+  const handleEndSession = useCallback(async () => {
+    // If still listening, stop first
+    if (listeningState === "listening") {
+      handleStopListening();
     }
-  }, [isListening, endSession]);
+
+    const sid = sessionIdRef.current;
+    const startedAt = sessionStartRef.current ?? Date.now();
+    if (sid) {
+      await endSession(sid, transcriptRef.current, startedAt);
+    }
+
+    setListeningState("idle");
+    setShowFeedback(true);
+    sessionStartRef.current = null;
+  }, [listeningState, handleStopListening, endSession]);
 
   // ── Speak ─────────────────────────────────────────────────────────────────
   const handleSpeak = async () => {
@@ -286,7 +308,7 @@ export default function AppPage() {
   };
 
   const handleSignOut = async () => {
-    if (isListening) await handleStopListening();
+    if (listeningState === "listening") handleStopListening();
     await supabase.auth.signOut();
   };
 
@@ -299,6 +321,8 @@ export default function AppPage() {
       if (recognitionRef.current) { try { recognitionRef.current.stop(); } catch { /* ok */ } }
     };
   }, []);
+
+  const hasSession = listeningState !== "idle" || !!sessionId;
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -320,8 +344,9 @@ export default function AppPage() {
         </div>
       </header>
 
-      <main className="flex flex-col flex-1 gap-4 p-4 max-w-2xl mx-auto w-full">
-        {/* Avatar Panel */}
+      <main className="flex flex-col flex-1 gap-4 p-4 max-w-2xl mx-auto w-full pb-8">
+
+        {/* 1. Avatar Panel */}
         <section className="rounded-2xl overflow-hidden border border-border bg-card avatar-glow" style={{ minHeight: 260 }}>
           <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Signing Avatar</span>
@@ -335,57 +360,116 @@ export default function AppPage() {
           <SigningAvatar isActive={isListening || isSpeaking} transcript={displayedTranscript} />
         </section>
 
-        {/* Captions Panel */}
+        {/* 2. Live Captions Panel */}
         <CaptionsPanel
           transcript={displayedTranscript}
           isListening={isListening}
           isTranscribing={false}
         />
 
-        {/* Controls */}
-        <div className="flex gap-3">
-          {!isListening ? (
-            <Button className="flex-1 h-14 text-base font-semibold gap-2" onClick={handleStartListening}>
+        {/* 3. Listening Controls */}
+        <div className="flex flex-col gap-2">
+          {listeningState === "idle" && (
+            <Button
+              className="h-14 text-base font-semibold gap-2"
+              onClick={handleStartListening}
+            >
               <Mic className="h-5 w-5" />
               Start Listening
             </Button>
-          ) : (
-            <Button
-              className="flex-1 h-14 text-base font-semibold gap-2 bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-              onClick={handleStopListening}
-            >
-              <Square className="h-5 w-5 fill-current" />
-              End Session
-            </Button>
+          )}
+
+          {listeningState === "listening" && (
+            <>
+              {/* Mic indicator */}
+              <div className="flex items-center gap-3 rounded-xl bg-primary/5 border border-primary/20 px-4 py-3">
+                <div className="relative flex h-8 w-8 items-center justify-center shrink-0">
+                  <div className="absolute inset-0 rounded-full bg-primary/20 animate-pulse-ring" />
+                  <Mic className="h-4 w-4 text-primary relative z-10" />
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-foreground">Listening</p>
+                  <p className="text-xs text-muted-foreground">
+                    {sttMode === "browser"
+                      ? "Live captions via browser speech recognition"
+                      : "Live captions via OpenAI speech recognition"}
+                  </p>
+                </div>
+                <MicOff className="h-4 w-4 text-muted-foreground/40" />
+              </div>
+
+              <Button
+                variant="outline"
+                className="h-12 text-sm font-semibold gap-2 border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                onClick={handleStopListening}
+              >
+                <MicOff className="h-4 w-4" />
+                Stop Listening
+              </Button>
+            </>
+          )}
+
+          {listeningState === "stopped" && (
+            <div className="flex items-center justify-between rounded-xl bg-muted/50 border border-border px-4 py-3">
+              <div className="flex items-center gap-2">
+                <MicOff className="h-4 w-4 text-muted-foreground" />
+                <span className="text-sm font-medium text-muted-foreground">Stopped listening</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-primary text-xs font-medium"
+                onClick={handleStartListening}
+              >
+                <Mic className="h-3.5 w-3.5 mr-1" />
+                Resume
+              </Button>
+            </div>
           )}
         </div>
 
-        {/* Microphone state indicator */}
-        {isListening && (
-          <div className="flex items-center gap-3 rounded-xl bg-primary/5 border border-primary/20 px-4 py-3">
-            <div className="relative flex h-8 w-8 items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-primary/20 animate-pulse-ring" />
-              <Mic className="h-4 w-4 text-primary relative z-10" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">Listening…</p>
-              <p className="text-xs text-muted-foreground">
-                {sttMode === "browser"
-                  ? "Live captions via browser speech recognition"
-                  : "Speak clearly near the microphone"}
-              </p>
-            </div>
-            <MicOff className="ml-auto h-4 w-4 text-muted-foreground/40" />
-          </div>
-        )}
-
-        {/* Reply / Speak Panel */}
+        {/* 4 + 5. Reply & Speak Panel */}
         <ReplyPanel
           value={replyText}
           onChange={setReplyText}
           onSpeak={handleSpeak}
           isSpeaking={isSpeaking}
         />
+
+        {/* 6. End Session — separated at the bottom, only visible when a session is active */}
+        {hasSession && (
+          <div className="mt-2 pt-4 border-t border-border/50">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full h-11 text-sm font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/5 gap-2 border border-border/60 hover:border-destructive/30"
+                >
+                  <PhoneOff className="h-4 w-4" />
+                  End Session
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>End this conversation?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will stop the session and save your conversation metadata.
+                    You'll have a chance to share feedback before leaving.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={handleEndSession}
+                  >
+                    End Session
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        )}
       </main>
 
       {/* Feedback Modal */}
