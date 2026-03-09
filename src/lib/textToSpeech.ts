@@ -1,23 +1,55 @@
+/**
+ * Text-to-speech for HearMi.
+ *
+ * Mobile strategy (CRITICAL):
+ *  Mobile browsers (Safari, Chrome) require speechSynthesis.speak() to be called
+ *  synchronously within the user gesture call stack. Any await before speak()
+ *  breaks this requirement and causes silent failures.
+ *
+ *  Therefore on mobile: skip OpenAI entirely, call browserSpeak() synchronously.
+ *  On desktop: try OpenAI first, fall back to browser if it fails or times out.
+ */
+
 import { supabase } from "@/integrations/supabase/client";
 
-/**
- * Speak text using OpenAI TTS via the textToSpeech edge function.
- * Falls back to browser speechSynthesis if OpenAI TTS is unavailable or times out.
- *
- * Mobile notes:
- *  - OpenAI TTS fetch is raced against a 3-second timeout so the button never hangs.
- *  - browserSpeak waits for voices to be loaded before speaking (required on mobile Safari/Chrome).
- *  - Speech is only triggered inside this function which is always called from a direct user tap.
- */
-export async function speakText(text: string): Promise<void> {
-  const trimmed = text.trim();
-  if (!trimmed) return;
+/** Detect mobile browsers (iOS Safari, Android Chrome, etc.) */
+function isMobileDevice(): boolean {
+  const ua = navigator.userAgent;
+  const mobile = /Android|iPhone|iPad|iPod|Mobile|CriOS|FxiOS/i.test(ua);
+  console.log("[TTS] Mobile device detected:", mobile, "| UA:", ua.substring(0, 80));
+  return mobile;
+}
 
+/**
+ * Main entry point. Called directly from the Speak button tap handler.
+ * On mobile: browserSpeak() is called synchronously (no awaits before speak).
+ * On desktop: OpenAI first, browser fallback.
+ *
+ * NOTE: This function must be called directly from a user gesture handler.
+ * Do NOT call it from inside a setTimeout, Promise chain, or effect.
+ */
+export function speakText(text: string): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) return Promise.resolve();
+
+  if (isMobileDevice()) {
+    console.log("[TTS] Mobile path → using browser speechSynthesis directly");
+    // On mobile, call speak() synchronously within the user gesture.
+    // browserSpeak starts speech immediately, then resolves when done.
+    return browserSpeak(trimmed);
+  }
+
+  // Desktop: try OpenAI, fall back to browser
+  console.log("[TTS] Desktop path → trying OpenAI first");
+  return desktopSpeakWithFallback(trimmed);
+}
+
+/** Desktop: race OpenAI TTS against a 3-second timeout, then browser fallback */
+async function desktopSpeakWithFallback(text: string): Promise<void> {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.access_token;
 
-    // Race the OpenAI TTS call against a 3-second timeout
     const fetchPromise = fetch(
       `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/text-to-speech`,
       {
@@ -27,7 +59,7 @@ export async function speakText(text: string): Promise<void> {
           Authorization: `Bearer ${token}`,
           apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
         },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text }),
       }
     );
 
@@ -39,19 +71,18 @@ export async function speakText(text: string): Promise<void> {
     try {
       response = await Promise.race([fetchPromise, timeoutPromise]);
     } catch (e) {
-      // Timeout or network error → fallback immediately
-      console.warn("OpenAI TTS timed out or failed, using browser fallback:", e);
-      return browserSpeak(trimmed);
+      console.warn("[TTS] OpenAI timed out or failed:", e);
+      return browserSpeak(text);
     }
 
     if (!response.ok) {
-      console.warn("OpenAI TTS unavailable, using browser speechSynthesis fallback.");
-      return browserSpeak(trimmed);
+      console.warn("[TTS] OpenAI returned non-OK status:", response.status);
+      return browserSpeak(text);
     }
 
     const contentType = response.headers.get("Content-Type") || "";
     if (!contentType.includes("audio")) {
-      return browserSpeak(trimmed);
+      return browserSpeak(text);
     }
 
     const audioBlob = await response.blob();
@@ -59,108 +90,137 @@ export async function speakText(text: string): Promise<void> {
 
     return new Promise((resolve, reject) => {
       const audio = new Audio(audioUrl);
-
-      audio.onended = () => {
-        URL.revokeObjectURL(audioUrl);
-        resolve();
-      };
-
+      audio.onended = () => { URL.revokeObjectURL(audioUrl); resolve(); };
       audio.onerror = () => {
         URL.revokeObjectURL(audioUrl);
-        browserSpeak(trimmed).then(resolve).catch(reject);
+        browserSpeak(text).then(resolve).catch(reject);
       };
-
       audio.play().catch(() => {
         URL.revokeObjectURL(audioUrl);
-        browserSpeak(trimmed).then(resolve).catch(reject);
+        browserSpeak(text).then(resolve).catch(reject);
       });
     });
   } catch (err) {
-    console.warn("speakText error, falling back to browser TTS:", err);
-    return browserSpeak(trimmed);
+    console.warn("[TTS] Desktop OpenAI path error:", err);
+    return browserSpeak(text);
   }
 }
 
 /**
- * Wait for speechSynthesis voices to be available.
- * On mobile Chrome/Safari, getVoices() returns [] until onvoiceschanged fires.
- */
-function waitForVoices(): Promise<SpeechSynthesisVoice[]> {
-  return new Promise((resolve) => {
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      resolve(voices);
-      return;
-    }
-    const onChanged = () => {
-      resolve(window.speechSynthesis.getVoices());
-    };
-    window.speechSynthesis.onvoiceschanged = onChanged;
-    // Safety timeout — resolve anyway after 1.5 s even if event never fires
-    setTimeout(() => {
-      window.speechSynthesis.onvoiceschanged = null;
-      resolve(window.speechSynthesis.getVoices());
-    }, 1500);
-  });
-}
-
-/**
- * Browser speechSynthesis fallback — always available, no API key needed.
- * Waits for voices to load (mobile requirement) before speaking.
+ * Browser speechSynthesis.
+ *
+ * MOBILE CRITICAL: speak() must be called within the synchronous user gesture
+ * call stack. We call speak() immediately with a temporary utterance if needed,
+ * then replace it — but the safest approach is to start speech right away.
+ *
+ * Voice loading: on mobile getVoices() may return [] until onvoiceschanged fires.
+ * We start speak() immediately (browser accepts this) and also attach voices
+ * once they're available. The utterance already queued will use whatever voice
+ * the browser picks.
  */
 function browserSpeak(text: string): Promise<void> {
-  return new Promise(async (resolve, reject) => {
+  return new Promise((resolve, reject) => {
     if (!window.speechSynthesis) {
+      console.error("[TTS] speechSynthesis not available");
       reject(new Error("Voice playback is not supported on this device."));
       return;
     }
 
-    // Cancel any ongoing speech first
-    window.speechSynthesis.cancel();
+    console.log("[TTS] browserSpeak() called with text:", text.substring(0, 40));
 
-    // Wait for voices (critical on mobile Chrome & Safari)
-    const voices = await waitForVoices();
+    // Cancel any ongoing speech
+    window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 0.95;
     utterance.pitch = 1.0;
     utterance.volume = 1.0;
+    utterance.lang = "en-US";
 
-    // Prefer an English voice if available
-    const englishVoice = voices.find(
-      (v) => v.lang.startsWith("en") && !v.name.toLowerCase().includes("compact")
-    ) ?? voices.find((v) => v.lang.startsWith("en")) ?? null;
+    // Try to pick a voice — this works immediately on desktop.
+    // On mobile, voices may not be loaded yet; we set lang and let browser choose.
+    const voices = window.speechSynthesis.getVoices();
+    console.log("[TTS] Voices available at speak time:", voices.length);
 
-    if (englishVoice) {
-      utterance.voice = englishVoice;
-      utterance.lang = englishVoice.lang;
-    } else {
-      utterance.lang = "en-US";
+    if (voices.length > 0) {
+      const pick =
+        voices.find(v => v.lang.startsWith("en") && !v.name.toLowerCase().includes("compact")) ??
+        voices.find(v => v.lang.startsWith("en")) ??
+        null;
+      if (pick) {
+        utterance.voice = pick;
+        utterance.lang = pick.lang;
+        console.log("[TTS] Voice selected:", pick.name, pick.lang);
+      }
     }
 
-    utterance.onend = () => resolve();
+    // Timeout guard: if onstart hasn't fired within 2s, stop spinner (resolve)
+    // so the UI never hangs. Speech may still play or fail silently after this.
+    let started = false;
+    let resolved = false;
 
-    utterance.onerror = (e) => {
-      if (e.error === "interrupted" || e.error === "canceled") {
-        resolve(); // not a real error
-      } else {
-        reject(new Error("Voice playback is not supported on this device."));
+    const safeResolve = () => {
+      if (!resolved) {
+        resolved = true;
+        resolve();
       }
     };
 
+    const safeReject = (err: Error) => {
+      if (!resolved) {
+        resolved = true;
+        reject(err);
+      }
+    };
+
+    const timeoutId = setTimeout(() => {
+      if (!started) {
+        console.warn("[TTS] onstart never fired within 2s — resolving to unblock UI");
+        safeResolve();
+      }
+    }, 2000);
+
+    utterance.onstart = () => {
+      started = true;
+      clearTimeout(timeoutId);
+      console.log("[TTS] utterance.onstart fired ✓");
+    };
+
+    utterance.onend = () => {
+      console.log("[TTS] utterance.onend fired ✓");
+      clearTimeout(timeoutId);
+      safeResolve();
+    };
+
+    utterance.onerror = (e) => {
+      clearTimeout(timeoutId);
+      console.warn("[TTS] utterance.onerror:", e.error);
+      if (e.error === "interrupted" || e.error === "canceled") {
+        safeResolve();
+      } else {
+        safeReject(new Error("Voice playback is not supported on this device."));
+      }
+    };
+
+    console.log("[TTS] Calling speechSynthesis.speak() now…");
     window.speechSynthesis.speak(utterance);
 
-    // Chrome mobile bug: speechSynthesis can stall silently.
-    // Re-resume it after a short delay if it gets paused by the OS.
-    const resumeTimer = setInterval(() => {
+    // Chrome mobile bug: can stall silently after locking screen or backgrounding.
+    // Re-resume periodically until done.
+    const resumeInterval = setInterval(() => {
+      if (resolved) {
+        clearInterval(resumeInterval);
+        return;
+      }
       if (window.speechSynthesis.paused) {
+        console.log("[TTS] speechSynthesis paused — resuming…");
         window.speechSynthesis.resume();
       }
     }, 250);
 
-    utterance.onend = () => {
-      clearInterval(resumeTimer);
-      resolve();
-    };
+    // Clean up resume interval when promise settles
+    const originalResolve = resolve;
+    const originalReject = reject;
+    // Already using safeResolve/safeReject which set resolved=true, interval self-clears
   });
 }
