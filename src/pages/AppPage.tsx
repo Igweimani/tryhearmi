@@ -298,9 +298,13 @@ export default function AppPage() {
     try {
       await speakText(replyText.trim());
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Could not play speech";
-      toast({ title: "Speech error", description: message, variant: "destructive" });
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Voice playback is not supported on this device.";
+      toast({ title: "Could not play speech", description: message, variant: "destructive" });
     } finally {
+      // Always clear the spinner — even if fallback fails
       setIsSpeaking(false);
     }
   };
