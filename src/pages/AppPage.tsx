@@ -289,24 +289,31 @@ export default function AppPage() {
   }, [listeningState, handleStopListening, endSession]);
 
   // ── Speak ─────────────────────────────────────────────────────────────────
-  const handleSpeak = async () => {
-    if (!replyText.trim()) {
+  // CRITICAL: This must remain a synchronous function at call site so that
+  // speechSynthesis.speak() is called within the user gesture stack on mobile.
+  // Do NOT add any awaits before speakText() is called.
+  const handleSpeak = () => {
+    const text = replyText.trim();
+    if (!text) {
       toast({ title: "Type something first", description: "Enter a reply before pressing Speak." });
       return;
     }
+
     setIsSpeaking(true);
-    try {
-      await speakText(replyText.trim());
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Voice playback is not supported on this device.";
-      toast({ title: "Could not play speech", description: message, variant: "destructive" });
-    } finally {
-      // Always clear the spinner — even if fallback fails
-      setIsSpeaking(false);
-    }
+
+    // speakText() on mobile calls browserSpeak() synchronously — no awaits before speak().
+    // The returned promise resolves when speech ends (or the 2s safety timeout fires).
+    speakText(text)
+      .catch((err: unknown) => {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Voice playback is not supported on this device.";
+        toast({ title: "Could not play speech", description: message, variant: "destructive" });
+      })
+      .finally(() => {
+        setIsSpeaking(false);
+      });
   };
 
   const handleSignOut = async () => {
