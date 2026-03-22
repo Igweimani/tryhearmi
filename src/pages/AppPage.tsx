@@ -50,6 +50,7 @@ export default function AppPage() {
   const [interimTranscript, setInterimTranscript] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isCreatingShared, setIsCreatingShared] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
