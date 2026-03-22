@@ -91,11 +91,42 @@ export type Database = {
         }
         Relationships: []
       }
+      session_captions: {
+        Row: {
+          caption_text: string
+          created_at: string
+          id: string
+          session_id: string
+        }
+        Insert: {
+          caption_text: string
+          created_at?: string
+          id?: string
+          session_id: string
+        }
+        Update: {
+          caption_text?: string
+          created_at?: string
+          id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_captions_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sessions: {
         Row: {
           created_at: string
           ended_at: string | null
+          host_user_id: string | null
           id: string
+          share_mode: boolean
           started_at: string
           status: string
           transcript_preview: string | null
@@ -104,7 +135,9 @@ export type Database = {
         Insert: {
           created_at?: string
           ended_at?: string | null
+          host_user_id?: string | null
           id?: string
+          share_mode?: boolean
           started_at?: string
           status?: string
           transcript_preview?: string | null
@@ -113,7 +146,9 @@ export type Database = {
         Update: {
           created_at?: string
           ended_at?: string | null
+          host_user_id?: string | null
           id?: string
+          share_mode?: boolean
           started_at?: string
           status?: string
           transcript_preview?: string | null
