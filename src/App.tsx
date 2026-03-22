@@ -12,6 +12,8 @@ import OnboardingPage from "./pages/OnboardingPage";
 import AppPage from "./pages/AppPage";
 import PrivacyPage from "./pages/PrivacyPage";
 import NotFound from "./pages/NotFound";
+import SharedSessionPage from "./pages/SharedSessionPage";
+import SessionJoinPage from "./pages/SessionJoinPage";
 
 const queryClient = new QueryClient();
 
