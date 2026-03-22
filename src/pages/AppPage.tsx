@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck } from "lucide-react";
+import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck, Share2 } from "lucide-react";
 import SigningAvatar from "@/components/SigningAvatar";
 import CaptionsPanel from "@/components/CaptionsPanel";
 import ReplyPanel from "@/components/ReplyPanel";
@@ -49,6 +50,7 @@ export default function AppPage() {
   const [interimTranscript, setInterimTranscript] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isCreatingShared, setIsCreatingShared] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -68,6 +70,8 @@ export default function AppPage() {
   const openAiEnrichRef = useRef(true);
 
   const { toast } = useToast();
+  const navigate = useNavigate();
+
 
   const isListening = listeningState === "listening";
   const displayedTranscript = transcript + (interimTranscript ? " " + interimTranscript : "");
@@ -321,6 +325,28 @@ export default function AppPage() {
     await supabase.auth.signOut();
   };
 
+  // Create a new shared session and navigate to the host broadcast page
+  const handleCreateSharedSession = async () => {
+    setIsCreatingShared(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data, error } = await supabase
+        .from("sessions")
+        .insert({ user_id: user.id, host_user_id: user.id, status: "active", share_mode: true })
+        .select("id")
+        .single();
+      if (error) throw error;
+      navigate(`/session/host/${data.id}`);
+    } catch (e) {
+      console.error("[SharedSession] Failed to create:", e);
+      toast({ title: "Could not create shared session", variant: "destructive" });
+    } finally {
+      setIsCreatingShared(false);
+    }
+  };
+
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -346,6 +372,16 @@ export default function AppPage() {
               Using browser speech recognition
             </span>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCreateSharedSession}
+            disabled={isCreatingShared}
+            className="h-8 text-xs gap-1.5 text-primary border-primary/30 hover:bg-primary/5 hover:text-primary hidden sm:flex"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            {isCreatingShared ? "Creating…" : "Share Session"}
+          </Button>
           <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-muted-foreground">
             <LogOut className="h-4 w-4 mr-1" />
             Sign out
@@ -387,12 +423,23 @@ export default function AppPage() {
                 <Mic className="h-5 w-5" />
                 Start Listening
               </Button>
+              {/* Mobile: show Share Session here since header button is hidden on small screens */}
+              <Button
+                variant="outline"
+                className="h-11 text-sm gap-2 text-primary border-primary/30 hover:bg-primary/5 hover:text-primary sm:hidden"
+                onClick={handleCreateSharedSession}
+                disabled={isCreatingShared}
+              >
+                <Share2 className="h-4 w-4" />
+                {isCreatingShared ? "Creating…" : "Share Session (invite participants)"}
+              </Button>
               <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                 <ShieldCheck className="h-3.5 w-3.5 text-primary/60 shrink-0" />
                 <span>Your speech is not stored</span>
               </div>
             </div>
           )}
+
 
           {listeningState === "listening" && (
             <>
