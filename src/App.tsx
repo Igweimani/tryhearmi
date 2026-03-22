@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
@@ -14,6 +14,13 @@ import PrivacyPage from "./pages/PrivacyPage";
 import NotFound from "./pages/NotFound";
 import SharedSessionPage from "./pages/SharedSessionPage";
 import SessionJoinPage from "./pages/SessionJoinPage";
+
+// Wrapper to extract sessionId from URL params and pass to SharedSessionPage
+function SharedSessionHostWrapper() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  if (!sessionId) return <Navigate to="/app" replace />;
+  return <SharedSessionPage sessionId={sessionId} />;
+}
 
 const queryClient = new QueryClient();
 
