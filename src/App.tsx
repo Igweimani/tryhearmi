@@ -85,6 +85,16 @@ function AppRoutes() {
           <AppPage />
         }
       />
+      {/* Shared Session host view — requires auth */}
+      <Route
+        path="/session/host/:sessionId"
+        element={
+          !user ? <Navigate to="/auth" replace /> :
+          <SharedSessionHostWrapper />
+        }
+      />
+      {/* Public participant join — no auth required */}
+      <Route path="/session/:sessionId" element={<SessionJoinPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
