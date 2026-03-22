@@ -423,12 +423,23 @@ export default function AppPage() {
                 <Mic className="h-5 w-5" />
                 Start Listening
               </Button>
+              {/* Mobile: show Share Session here since header button is hidden on small screens */}
+              <Button
+                variant="outline"
+                className="h-11 text-sm gap-2 text-primary border-primary/30 hover:bg-primary/5 hover:text-primary sm:hidden"
+                onClick={handleCreateSharedSession}
+                disabled={isCreatingShared}
+              >
+                <Share2 className="h-4 w-4" />
+                {isCreatingShared ? "Creating…" : "Share Session (invite participants)"}
+              </Button>
               <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                 <ShieldCheck className="h-3.5 w-3.5 text-primary/60 shrink-0" />
                 <span>Your speech is not stored</span>
               </div>
             </div>
           )}
+
 
           {listeningState === "listening" && (
             <>
