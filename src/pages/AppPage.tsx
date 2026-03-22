@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck } from "lucide-react";
+import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck, Share2 } from "lucide-react";
 import SigningAvatar from "@/components/SigningAvatar";
 import CaptionsPanel from "@/components/CaptionsPanel";
 import ReplyPanel from "@/components/ReplyPanel";
