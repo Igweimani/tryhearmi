@@ -372,6 +372,16 @@ export default function AppPage() {
               Using browser speech recognition
             </span>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCreateSharedSession}
+            disabled={isCreatingShared}
+            className="h-8 text-xs gap-1.5 text-primary border-primary/30 hover:bg-primary/5 hover:text-primary hidden sm:flex"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            {isCreatingShared ? "Creating…" : "Share Session"}
+          </Button>
           <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-muted-foreground">
             <LogOut className="h-4 w-4 mr-1" />
             Sign out
