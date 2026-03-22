@@ -325,6 +325,28 @@ export default function AppPage() {
     await supabase.auth.signOut();
   };
 
+  // Create a new shared session and navigate to the host broadcast page
+  const handleCreateSharedSession = async () => {
+    setIsCreatingShared(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data, error } = await supabase
+        .from("sessions")
+        .insert({ user_id: user.id, host_user_id: user.id, status: "active", share_mode: true })
+        .select("id")
+        .single();
+      if (error) throw error;
+      navigate(`/session/host/${data.id}`);
+    } catch (e) {
+      console.error("[SharedSession] Failed to create:", e);
+      toast({ title: "Could not create shared session", variant: "destructive" });
+    } finally {
+      setIsCreatingShared(false);
+    }
+  };
+
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
