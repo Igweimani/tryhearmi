@@ -70,6 +70,8 @@ export default function AppPage() {
   const openAiEnrichRef = useRef(true);
 
   const { toast } = useToast();
+  const navigate = useNavigate();
+
 
   const isListening = listeningState === "listening";
   const displayedTranscript = transcript + (interimTranscript ? " " + interimTranscript : "");
