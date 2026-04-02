@@ -4,8 +4,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Mic, MicOff, LogOut, PhoneOff, ShieldCheck, Share2 } from "lucide-react";
-import SigningAvatar from "@/components/SigningAvatar";
+import SignLanguagePlayer from "@/components/SignLanguagePlayer";
 import CaptionsPanel from "@/components/CaptionsPanel";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import ReplyPanel from "@/components/ReplyPanel";
 import FeedbackModal from "@/components/FeedbackModal";
 import {
