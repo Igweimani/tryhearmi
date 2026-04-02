@@ -215,10 +215,22 @@ export default function SessionJoinPage() {
                 <p className="text-sm font-semibold text-foreground">Live captions</p>
                 <p className="text-xs text-muted-foreground">Text appears as the host speaks</p>
               </div>
-              <span className="flex items-center gap-1 text-xs text-primary font-medium">
-                <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-                Live
-              </span>
+              {connectionStatus === "reconnecting" ? (
+                <span className="flex items-center gap-1 text-xs text-amber-500 font-medium">
+                  <WifiZero className="h-3.5 w-3.5 animate-pulse" />
+                  Reconnecting…
+                </span>
+              ) : connectionStatus === "error" ? (
+                <span className="flex items-center gap-1 text-xs text-destructive font-medium">
+                  <WifiOff className="h-3.5 w-3.5" />
+                  Disconnected
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-xs text-primary font-medium">
+                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                  Live
+                </span>
+              )}
             </div>
 
             {/* Captions area */}
