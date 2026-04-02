@@ -1,9 +1,10 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { Wifi, WifiOff, Info } from "lucide-react";
+import { Wifi, WifiOff, Info, WifiZero } from "lucide-react";
 
 type SessionStatus = "loading" | "active" | "ended" | "not_found";
+type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "error";
 
 interface CaptionRow {
   id: string;
@@ -15,12 +16,21 @@ export default function SessionJoinPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const [status, setStatus] = useState<SessionStatus>("loading");
   const [captions, setCaptions] = useState<CaptionRow[]>([]);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const seenIds = useRef<Set<string>>(new Set());
 
   // Auto-scroll to latest caption
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [captions]);
+
+  // Deduplicated caption adder
+  const addCaption = useCallback((row: CaptionRow) => {
+    if (seenIds.current.has(row.id)) return;
+    seenIds.current.add(row.id);
+    setCaptions(prev => [...prev, row]);
+  }, []);
 
   useEffect(() => {
     if (!sessionId) {
@@ -29,16 +39,22 @@ export default function SessionJoinPage() {
     }
 
     let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
 
     async function init() {
-      // Check session status (public RLS policy allows this)
+      console.log("[SessionJoin] Initializing for session:", sessionId);
+
+      // Check session status
       const { data: session, error } = await supabase
         .from("sessions")
         .select("id, status")
         .eq("id", sessionId!)
         .single();
 
+      if (cancelled) return;
+
       if (error || !session) {
+        console.log("[SessionJoin] Session not found:", error?.message);
         setStatus("not_found");
         return;
       }
@@ -50,21 +66,27 @@ export default function SessionJoinPage() {
 
       setStatus("active");
 
-      // Load recent captions (last 50)
+      // Load recent captions (last 200)
       const { data: existing } = await supabase
         .from("session_captions")
         .select("id, caption_text, created_at")
         .eq("session_id", sessionId!)
         .order("created_at", { ascending: true })
-        .limit(50);
+        .limit(200);
+
+      if (cancelled) return;
 
       if (existing) {
+        for (const row of existing as CaptionRow[]) {
+          seenIds.current.add(row.id);
+        }
         setCaptions(existing as CaptionRow[]);
       }
 
       // Subscribe to realtime new captions
+      console.log("[SessionJoin] Setting up realtime subscription");
       realtimeChannel = supabase
-        .channel(`session-captions:${sessionId}`)
+        .channel(`session-captions-live:${sessionId}`)
         .on(
           "postgres_changes",
           {
@@ -74,11 +96,11 @@ export default function SessionJoinPage() {
             filter: `session_id=eq.${sessionId}`,
           },
           (payload) => {
+            console.log("[SessionJoin] Realtime INSERT received:", payload.new);
             const row = payload.new as CaptionRow;
-            setCaptions(prev => [...prev, row]);
+            addCaption(row);
           }
         )
-        // Also watch for session status changes (ended)
         .on(
           "postgres_changes",
           {
@@ -89,20 +111,34 @@ export default function SessionJoinPage() {
           },
           (payload) => {
             const updated = payload.new as { status: string };
+            console.log("[SessionJoin] Session status update:", updated.status);
             if (updated.status !== "active") {
               setStatus("ended");
             }
           }
         )
-        .subscribe();
+        .subscribe((subscriptionStatus, err) => {
+          console.log("[SessionJoin] Subscription status:", subscriptionStatus, err || "");
+          if (subscriptionStatus === "SUBSCRIBED") {
+            setConnectionStatus("connected");
+          } else if (subscriptionStatus === "CHANNEL_ERROR") {
+            setConnectionStatus("error");
+          } else if (subscriptionStatus === "TIMED_OUT") {
+            setConnectionStatus("reconnecting");
+          }
+        });
     }
 
     init();
 
     return () => {
-      if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+      cancelled = true;
+      if (realtimeChannel) {
+        console.log("[SessionJoin] Cleaning up realtime channel");
+        supabase.removeChannel(realtimeChannel);
+      }
     };
-  }, [sessionId]);
+  }, [sessionId, addCaption]);
 
   // Combine all captions into one flowing text display
   const fullText = captions.map(c => c.caption_text).join(" ");
