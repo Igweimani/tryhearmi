@@ -52,6 +52,7 @@ export default function AppPage() {
   const [replyText, setReplyText] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isCreatingShared, setIsCreatingShared] = useState(false);
+  const [displayMode, setDisplayMode] = useState<"hybrid" | "captions" | "sign">("hybrid");
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
