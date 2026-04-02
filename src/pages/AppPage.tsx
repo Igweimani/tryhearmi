@@ -393,26 +393,50 @@ export default function AppPage() {
 
       <main className="flex flex-col flex-1 gap-4 p-4 max-w-2xl mx-auto w-full pb-8">
 
-        {/* 1. Avatar Panel */}
-        <section className="rounded-2xl overflow-hidden border border-border bg-card avatar-glow" style={{ minHeight: 260 }}>
-          <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Signing Avatar</span>
-            {isListening && (
-              <span className="flex items-center gap-1.5 text-xs text-primary font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                Live
-              </span>
-            )}
-          </div>
-          <SigningAvatar isActive={isListening || isSpeaking} transcript={displayedTranscript} />
-        </section>
+        {/* Display mode toggle */}
+        <div className="flex items-center justify-center">
+          <ToggleGroup
+            type="single"
+            value={displayMode}
+            onValueChange={(v) => { if (v) setDisplayMode(v as "hybrid" | "captions" | "sign"); }}
+            className="bg-muted/50 border border-border rounded-lg p-0.5"
+          >
+            <ToggleGroupItem value="hybrid" className="text-xs px-3 h-7 rounded-md data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+              Hybrid
+            </ToggleGroupItem>
+            <ToggleGroupItem value="captions" className="text-xs px-3 h-7 rounded-md data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+              Captions Only
+            </ToggleGroupItem>
+            <ToggleGroupItem value="sign" className="text-xs px-3 h-7 rounded-md data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+              Sign Only
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+
+        {/* 1. Sign Language Avatar Panel */}
+        {(displayMode === "hybrid" || displayMode === "sign") && (
+          <section className="rounded-2xl overflow-hidden border border-border bg-card avatar-glow" style={{ minHeight: 260 }}>
+            <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Sign Language Avatar</span>
+              {isListening && (
+                <span className="flex items-center gap-1.5 text-xs text-primary font-medium">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                  Live
+                </span>
+              )}
+            </div>
+            <SignLanguagePlayer isActive={isListening || isSpeaking} transcript={displayedTranscript} />
+          </section>
+        )}
 
         {/* 2. Live Captions Panel */}
-        <CaptionsPanel
-          transcript={displayedTranscript}
-          isListening={isListening}
-          isTranscribing={false}
-        />
+        {(displayMode === "hybrid" || displayMode === "captions") && (
+          <CaptionsPanel
+            transcript={displayedTranscript}
+            isListening={isListening}
+            isTranscribing={false}
+          />
+        )}
 
         {/* 3. Listening Controls */}
         <div className="flex flex-col gap-2">
