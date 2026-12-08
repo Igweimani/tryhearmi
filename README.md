@@ -1,4 +1,4 @@
-# HearMi Connect
+# HearMi 
 
 Build a very simple but functional MVP web application for deaf–hearing communication.
 
